@@ -357,7 +357,9 @@ impl Running {
         // skip work unless safe area, largest viewport, or visual keyboard band moved.
         let moved = LARGE_VIEWPORT.replace(h) != h;
         let insets_moved = INSETS.replace(insets) != insets;
-        if !insets_moved && !moved {
+        let pinch = (event["pinch"].as_f64().filter(|p| p.is_finite()).unwrap_or(1.0).max(1.0) as f32 * 4.0).round() / 4.0;
+        let pinched = PINCH.replace(pinch) != pinch;
+        if !insets_moved && !moved && !pinched {
             if !visual_moved { return false; }
             if self.app.rt().web_has_editable_focus() {
                 if visual_y.is_some() { self.app.rt_mut().request_caret_follow(); }
@@ -368,7 +370,8 @@ impl Running {
             sync_visual_viewport(&self.input.handle, top, bottom, layout_h);
             return false;
         }
-        if moved { self.resize_surface(window, window.inner_size(), window.scale_factor() as f32); }
+        if pinched && let Some(side) = self.draw.gpu_mut() { side.damage.reset(); }
+        if moved || pinched { self.resize_surface(window, window.inner_size(), window.scale_factor() as f32); }
         self.app.rt_mut().invalidate();
         true
     }
@@ -702,6 +705,9 @@ impl Running {
 
     pub(super) fn window_input(&mut self, event: &WindowEvent, window: &Arc<Window>) -> bool {
         let scale = window.scale_factor() as f32;
+        // winit's positions are device pixels at the device's scale; a pinch-zoomed canvas draws
+        // at more of them per point (`pinched_scale`).
+        let pinch = f64::from(self.app.rt().window_scale()) / window.scale_factor();
         let mut activate = crate::input::host_events::WebActivate::Never;
         let (mut immediate, mut is_key_down) = (false, false);
         match event {
@@ -709,7 +715,7 @@ impl Running {
                 return self.app.sync_modifiers(&mut self.input.mods, mods.state());
             }
             WindowEvent::CursorMoved { position, .. } if !self.app.rt().touching() => {
-                let (x, y) = crate::input::host_events::physical_point(self.app.rt(), position.x, position.y);
+                let (x, y) = crate::input::host_events::physical_point(self.app.rt(), position.x * pinch, position.y * pinch);
                 let changed = self.app.observe_pointer(x, y);
                 if !self.app.rt().pointer_locked() {
                     self.cursor.apply(window, self.app.rt().cursor(), true);
@@ -821,7 +827,8 @@ impl Running {
                 let ended = matches!(touch.phase, TouchPhase::Ended);
                 let ended_in_menu = ended && self.app.rt().touch_in_menu();
                 let selected_before = self.app.rt().has_nonempty_selection();
-                self.app.touch_at(touch, event_time);
+                let location = winit::dpi::PhysicalPosition::new(touch.location.x * pinch, touch.location.y * pinch);
+                self.app.touch_at(&winit::event::Touch { location, ..*touch }, event_time);
                 self.sync_touch_hold();
                 // A double tap selected a word: its row of actions opens as a long press's does.
                 let tap_selected = ended && !selected_before && self.input.touch_selection
