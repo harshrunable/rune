@@ -638,6 +638,7 @@ export function viewport(canvas, callback, embedded) {
             h: largest.offsetHeight || innerHeight,
             insets: embedded ? [0, 0, 0, 0] : [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat),
             visual,
+            pinch: v && Number.isFinite(v.scale) && v.scale > 0 ? v.scale : 1,
         };
     };
     const update = () => callback(JSON.stringify({ kind: 'viewport', ...readViewport() }));
