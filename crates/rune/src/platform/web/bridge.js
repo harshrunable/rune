@@ -88,11 +88,27 @@ function isPlainCopyChord(event) {
     return chord && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'c';
 }
 
+// Whether a key is the browser's own, as on any site: Rune still sees it first and keeps it only
+// when a handler takes it (`shouldPreventKeydown`). The app keeps text editing: select all, cut,
+// paste, undo and redo, and a chord on a caret or deletion key.
 function browserShortcut(event, inField = false) {
-    const chord = (event.metaKey || event.ctrlKey) && !event.getModifierState?.('AltGraph');
-    if (event.key === 'F5' || event.key === 'F12' || BROWSER_NAV_KEYS.includes(event.key)) return true;
+    if (FUNCTION_KEY.test(event.key) || BROWSER_NAV_KEYS.includes(event.key)) return true;
     if (historyShortcut(event, inField)) return true;
-    if (!chord) return false;
+    if (event.getModifierState?.('AltGraph')) return false;
+    const mac = isMac();
+    // Ctrl+Tab and Ctrl+PageUp/PageDown switch tabs, on macOS too.
+    if (event.ctrlKey && !event.altKey && ['Tab', 'PageUp', 'PageDown'].includes(event.key)) return true;
+    const editing = EDITING_KEYS.includes(event.key);
+    // macOS's Control letters edit text (Emacs keys), so only Command is the browser's. Off macOS
+    // Alt+D, Alt+F and Alt+Home are the address bar, the menu and the home page.
+    if (!(mac ? event.metaKey : event.ctrlKey)) {
+        return !mac && event.altKey && !event.ctrlKey && !event.metaKey && (!editing || event.key === 'Home') && event.key !== 'Tab';
+    }
+    if (editing) {
+        // Cmd+Option+Left/Right switch tabs on macOS; Cmd/Ctrl+Shift+Delete clears browsing data.
+        if (mac && event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return true;
+        return !inField && event.shiftKey && (event.key === 'Delete' || event.key === 'Backspace');
+    }
     const k = event.key.toLowerCase();
     // With Alt only the developer tools' chords are the browser's: Ctrl+Alt+W and the like are
     // the app's (its Close tab, where the browser keeps Ctrl+W). On macOS Option+I/J/U/C can
@@ -106,7 +122,7 @@ function browserShortcut(event, inField = false) {
         return false;
     }
     // DevTools chords with Shift: Ctrl+Shift+I/J/C off macOS, Cmd+Shift+C on macOS.
-    if (event.shiftKey && (k === 'c' || (!isMac() && ['i', 'j'].includes(k)))) return true;
+    if (event.shiftKey && (k === 'c' || (!mac && ['i', 'j'].includes(k)))) return true;
     // An installed app's window gives the page every key first (Chromium: "In Apps mode, no keys
     // are reserved"), and closes itself on a Ctrl+W the page lets through: there the tab, window
     // and new-session keys are the app's, as in its desktop build.
@@ -115,7 +131,10 @@ function browserShortcut(event, inField = false) {
     // synchronous `copy` event for read-only `El::selectable` selections. Inside a focused text
     // field, plain Cmd/Ctrl+C is a text-editing command handled by Rune.
     if (k === 'c') return !inField;
-    return ['r', 'l', 't', 'w', 'n', 'f', 'g', '=', '+', '-', '0'].includes(k);
+    // Cmd+Y is History on macOS, where redo is Cmd+Shift+Z. In a field Bold, Italic and Underline
+    // are the field's, whatever its app makes of them.
+    if (['a', 'x', 'v', 'z'].includes(k) || (k === 'y' && !mac)) return false;
+    return !(inField && ['b', 'i', 'u'].includes(k));
 }
 
 // The browser's Back and Forward keys: Alt+Left and Alt+Right off macOS; Cmd+[ and Cmd+] on
@@ -147,6 +166,8 @@ const FUNCTION_KEY = /^F([1-9]|1\d|2[0-4])$/;
 const MEDIA_KEYS = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaTrackNext', 'MediaTrackPrevious', 'MediaStop', 'MediaFastForward', 'MediaRewind'];
 // Dedicated browser/history navigation keys; left un-prevented unless a Rune handler consumes them.
 const BROWSER_NAV_KEYS = ['BrowserBack', 'BrowserForward'];
+// Caret and deletion keys: with Cmd or Ctrl they edit text, so the chord stays the app's.
+const EDITING_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Backspace', 'Delete', 'Enter', ' '];
 
 const graphemeSegmenter = typeof Intl?.Segmenter === 'function'
     ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
@@ -831,9 +852,8 @@ export function mount(canvas, callback, embedded, fitHeight, page, testIdAttr = 
                 if (field.selectionStart === 0 && field.selectionEnd === 0) editing.push('Backspace');
                 if (field.selectionStart === field.value.length && field.selectionEnd === field.value.length) editing.push('Delete');
             }
-            // Forward function keys other than what `browserShortcut` leaves to the browser so
-            // focused fields receive them as canvas focus does.
-            const functionKey = FUNCTION_KEY.test(event.key) && !browserShortcut(event, inField);
+            // Function keys reach Rune from a field as from the canvas.
+            const functionKey = FUNCTION_KEY.test(event.key);
             const mediaKey = h.mediaKeys && MEDIA_KEYS.includes(event.key);
             const browserNavKey = BROWSER_NAV_KEYS.includes(event.key);
             // When no Rune text field is active, single printable characters are control/shortcut

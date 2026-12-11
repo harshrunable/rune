@@ -5,6 +5,8 @@ without a code change (goldens, layout, input), newest first, with the rev that 
 
 ## dev
 
+- **Web: a browser's own shortcuts are the browser's unless the app takes them.** Every Cmd (macOS) or Ctrl (elsewhere) chord, F1–F24, Ctrl+Tab and Ctrl+PageUp/PageDown, Cmd+Option+Left/Right, and Alt+letter off macOS reach Rune first and stay un-prevented unless a key handler consumes them: Print, Save, Bookmark, History, Downloads, Cmd/Ctrl+1–9 and the rest work as on any page. Text editing stays Rune's: Cmd/Ctrl+A, X, V, Z (and Ctrl+Y off macOS, since Cmd+Y is History there), C in a field, B, I and U in a field, a chord on an arrow, Home, End, Backspace, Delete, Enter or Space, and macOS's Control letters.
+
 - Hot reload (`rune/hot`, `rune dev`, and `scripts/rune-dev`): allow value-only `const` edits (primitives, `&str`, fixed arrays, slices, tuples, and literal values in pure value constructors when not used in layout/type/discriminant/`const fn`/`static` contracts) to patch live without a restart, and re-run `AppSpec::setup` / `OverlaySpec::setup` through the patch table on each live edit before the view recommits.
 
 - Added application-controlled playback (`AnimPlayback`, `AnimLoop`, `PlaybackClock`) for animated monochrome SVG icons via `El::icon_playback`, `El::icon_progress`, `El::live_icon_progress` (120 Hz `Live<f32>` scrubbing with `Tx::live_only()`), `InlineIcon::playback`/`progress`, and `PillStyle::icon_playback`/`icon_progress`, composing with `AnimRate` and respecting reduced motion.
