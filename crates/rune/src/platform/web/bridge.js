@@ -91,6 +91,7 @@ function isPlainCopyChord(event) {
 function browserShortcut(event, inField = false) {
     const chord = (event.metaKey || event.ctrlKey) && !event.getModifierState?.('AltGraph');
     if (event.key === 'F5' || event.key === 'F12' || BROWSER_NAV_KEYS.includes(event.key)) return true;
+    if (historyShortcut(event, inField)) return true;
     if (!chord) return false;
     const k = event.key.toLowerCase();
     // With Alt only the developer tools' chords are the browser's: Ctrl+Alt+W and the like are
@@ -115,6 +116,16 @@ function browserShortcut(event, inField = false) {
     // field, plain Cmd/Ctrl+C is a text-editing command handled by Rune.
     if (k === 'c') return !inField;
     return ['r', 'l', 't', 'w', 'n', 'f', 'g', '=', '+', '-', '0'].includes(k);
+}
+
+// The browser's Back and Forward keys: Alt+Left and Alt+Right off macOS; Cmd+[ and Cmd+] on
+// macOS, and Cmd+Left and Cmd+Right outside a field, where they move the caret.
+function historyShortcut(event, inField) {
+    const arrow = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+    const only = (mod) => ['altKey', 'ctrlKey', 'metaKey', 'shiftKey'].every(name => !!event[name] === (name === mod));
+    if (!isMac()) return arrow && only('altKey');
+    if (!only('metaKey')) return false;
+    return event.code === 'BracketLeft' || event.code === 'BracketRight' || (arrow && !inField);
 }
 
 function shouldPreventKeydown(event, inField, used, copyText) {
@@ -1051,12 +1062,13 @@ export function mount(canvas, callback, embedded, fitHeight, page, testIdAttr = 
     };
     if (!fitHeight) {
         // Ctrl+wheel (a touchpad's pinch) is the browser's zoom unless Rune pinched something with
-        // it: Rune hears the wheel first (winit's listener is older) and says so (`syncWheel`).
+        // it, and a sideways swipe Rune has no use for is the browser's Back or Forward: Rune hears
+        // the wheel first (winit's listener is older) and says so (`syncWheel`).
         listen(canvas, 'wheel', event => {
             forwardPageWheel(event);
             const used = h.wheelUsed;
-            h.wheelUsed = false;
-            if (event.ctrlKey && !used) return;
+            h.wheelUsed = undefined;
+            if (used === false || (event.ctrlKey && !used)) return;
             event.preventDefault();
         }, { passive: false });
         // Safari/WebKit trackpad and touchscreen pinch-zoom: leave browser zoom alone in document
@@ -2094,7 +2106,8 @@ export function showTextPill(h, json, rect, dark) {
     };
 }
 
-// Whether Rune pinched something with the Ctrl+wheel it just heard.
+// Whether Rune used the wheel it just heard: a Ctrl+wheel it pinched with, or (`false`) a sideways
+// swipe it leaves to the browser. Unsaid, a plain wheel is Rune's.
 export function syncWheel(h, used) {
     h.wheelUsed = used;
 }

@@ -59,7 +59,8 @@ pub(crate) fn web_gesture_start(
 
 /// Translates a browser wheel delta in window points through [`wheel_core`], applying browser
 /// policies: Ctrl+wheel only pinches outside document mode (unclaimed Ctrl+wheel stays with
-/// browser zoom), and `fit_height` canvases leave vertical wheel to the page.
+/// browser zoom), `fit_height` canvases leave vertical wheel to the page, and a sideways swipe
+/// nothing takes is the browser's Back or Forward (`RuntimeCore::wheel_leaves_page`).
 /// Returns `(redraw, sync_wheel_used)`.
 #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
 pub(crate) fn web_wheel(
@@ -79,6 +80,11 @@ pub(crate) fn web_wheel(
     // horizontal strip is being scrolled.
     if fit_height && input.dx.abs() <= input.dy.abs() {
         return (false, None);
+    }
+    // A trackpad's plain sideways swipe nothing here takes is the browser's Back or Forward.
+    let swipe = !input.notch && input.mods == crate::Mods::default() && !document && !fit_height;
+    if swipe && rt.wheel_leaves_page(x, y, input.dx, input.dy) {
+        return (false, Some(false));
     }
     let outcome = wheel_core(rt, WheelInput { pinch: false, ..input });
     (outcome != WheelOutcome::Ignored, None)

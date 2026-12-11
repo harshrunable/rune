@@ -78,6 +78,27 @@ impl RuntimeCore {
         self.scroll_in_chain(at, horizontal, |st| if horizontal { st.x.max } else { st.max } > 0.0)
     }
 
+    /// Whether a browser's wheel delta (dx, dy) at (x, y) is the browser's to swipe Back or
+    /// Forward with, as a page with nothing to scroll sideways gives a trackpad's sideways swipe to
+    /// the browser: a gesture that starts mostly across, with no modal open and nothing under it
+    /// that scrolls across (even at its end, so a carousel never swipes the page away) or hears
+    /// the wheel, and every later delta of that gesture.
+    pub(crate) fn wheel_leaves_page(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+        let now = self.now_clock();
+        let leaves = match self.scroll.wheel_leaving(now) {
+            Some(true) => true,
+            Some(false) => {
+                dx.abs() > dy.abs()
+                    && self.active_modal().is_none()
+                    && self.scroll_at_axis(x, y, true).is_none()
+                    && self.gesture_chain(x, y, |g| g.wheel.is_some()).is_empty()
+            }
+            None => false,
+        };
+        self.scroll.set_wheel_left(now, leaves);
+        leaves
+    }
+
     /// The vertical viewport a delta `dy` at (x, y) starts a run on: from where a gesture there
     /// starts (`Self::chain_start`: the topmost hit, or a scroll view inside it) up its ancestors,
     /// the first that can still move that way, as Chromium chains a wheel's scroll. One at its end

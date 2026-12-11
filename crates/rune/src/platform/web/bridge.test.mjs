@@ -2344,6 +2344,58 @@ test('keydown forwards BrowserBack and BrowserForward and prevents default only 
     }
 });
 
+test('keydown leaves Back and Forward chords to the browser unless Rune consumes them', () => {
+    const origNav = globalThis.navigator;
+    const { canvas, h } = setup();
+    const platform = value => Object.defineProperty(globalThis, 'navigator', { value: { ...origNav, platform: value }, configurable: true });
+    try {
+        const cases = [
+            ['MacIntel', { key: '[', code: 'BracketLeft', metaKey: true }, true],
+            ['MacIntel', { key: ']', code: 'BracketRight', metaKey: true }, true],
+            ['MacIntel', { key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true }, true],
+            ['MacIntel', { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true }, false],
+            ['MacIntel', { key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true, shiftKey: true }, false],
+            ['Win32', { key: 'ArrowRight', code: 'ArrowRight', altKey: true }, true],
+            ['Win32', { key: 'ArrowLeft', code: 'ArrowLeft', ctrlKey: true }, false],
+            ['Win32', { key: '[', code: 'BracketLeft', ctrlKey: true }, false],
+        ];
+        for (const [name, props, browsers] of cases) {
+            platform(name);
+            bridge.syncKey(h, false);
+            assert.equal(dispatchKeydown(canvas, props), !browsers, `${name} ${JSON.stringify(props)} unhandled`);
+            bridge.syncKey(h, true);
+            assert.equal(dispatchKeydown(canvas, props), true, `${name} ${JSON.stringify(props)} consumed`);
+        }
+
+        // In a field, Cmd+Left moves the caret on macOS; Cmd+[ stays Back.
+        platform('MacIntel');
+        bridge.sync(h, 'field', 'hello', 0, 5, 5, false);
+        bridge.activate(h);
+        assert.equal(dispatchKeydown(h.textarea, { key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true }), true);
+        assert.equal(dispatchKeydown(h.textarea, { key: '[', code: 'BracketLeft', metaKey: true }), false);
+    } finally {
+        Object.defineProperty(globalThis, 'navigator', { value: origNav, configurable: true });
+        bridge.destroy(h);
+    }
+});
+
+test('a plain wheel is prevented unless Rune leaves it to the browser', () => {
+    const { canvas, h } = setup();
+    const wheel = props => {
+        let prevented = false;
+        canvas.dispatchEvent({ type: 'wheel', target: canvas, deltaX: -30, deltaY: 0, deltaMode: 0, ctrlKey: false, preventDefault() { prevented = true; }, ...props });
+        return prevented;
+    };
+    try {
+        assert.equal(wheel({}), true, 'unsaid, a wheel is Rune\'s');
+        bridge.syncWheel(h, false);
+        assert.equal(wheel({}), false, 'a sideways swipe Rune leaves goes Back or Forward');
+        assert.equal(wheel({}), true, 'the verdict is for one wheel only');
+    } finally {
+        bridge.destroy(h);
+    }
+});
+
 test('scheduleTouchHoldConfirm waits two animation frames before confirming so pointerup delivered after raf1 cancels the hold', () => {
     const { events, h } = setup();
     const origRAF = globalThis.requestAnimationFrame;
